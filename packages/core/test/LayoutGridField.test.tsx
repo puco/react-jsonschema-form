@@ -1605,6 +1605,43 @@ describe('LayoutGridField', () => {
     field = within(cols[1]).getByTestId(LayoutGridField.TEST_IDS.field);
     expect(field).toHaveTextContent(stringifyProps(getExpectedPropsForField(props, GRID_CHILDREN[1])));
   });
+  test('renderColumns skips non-renderable children', () => {
+    const props = getProps({
+      schema: SAMPLE_SCHEMA,
+      uiSchema: sampleUISchema,
+      formData: {},
+      layoutGridSchema: {
+        [GridType.COLUMNS]: {
+          className: ColumnWidth6,
+          children: [GRID_CHILDREN[0], 'missingField'],
+        },
+      },
+      registry: sampleSchemaRegistry,
+    });
+    render(<LayoutGridField {...props} />);
+    const cols = screen.getAllByTestId(LayoutGridField.TEST_IDS.col);
+    expect(cols).toHaveLength(1);
+    const field = within(cols[0]).getByTestId(LayoutGridField.TEST_IDS.field);
+    expect(field).toHaveTextContent(stringifyProps(getExpectedPropsForField(props, GRID_CHILDREN[0])));
+  });
+  test('renderRow skips empty grid wrappers when no children are renderable', () => {
+    const props = getProps({
+      schema: SAMPLE_SCHEMA,
+      uiSchema: sampleUISchema,
+      formData: {},
+      layoutGridSchema: {
+        [GridType.ROW]: {
+          className: ColumnWidth6,
+          children: [{ [GridType.COLUMNS]: { className: ColumnWidth6, children: ['missingField'] } }],
+        },
+      },
+      registry: sampleSchemaRegistry,
+    });
+    render(<LayoutGridField {...props} />);
+    expect(screen.queryByTestId(LayoutGridField.TEST_IDS.row)).not.toBeInTheDocument();
+    expect(screen.queryByTestId(LayoutGridField.TEST_IDS.col)).not.toBeInTheDocument();
+    expect(screen.queryByTestId(LayoutGridField.TEST_IDS.field)).not.toBeInTheDocument();
+  });
   test('renderCondition, condition passes, field and empty value, NONE operator, has formData', async () => {
     const fieldName = 'simpleString';
     const gridProps = { operator: Operators.NONE, field: fieldName, value: null };

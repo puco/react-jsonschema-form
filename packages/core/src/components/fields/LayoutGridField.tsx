@@ -476,6 +476,74 @@ type LayoutGridFieldChildrenProps<
   childrenLayoutGridSchemaId: LayoutGridSchemaType[];
 };
 
+/** Determines if a single `layoutGridSchema` entry can render something for the provided props.
+ *
+ * @param layoutGridFieldProps - The parent `LayoutGridField` props to use while evaluating this grid schema
+ * @param layoutGridSchema - The layout grid schema entry to check for renderability
+ * @returns - True when the `layoutGridSchema` can render content, false otherwise
+ */
+function isRenderableLayoutGridSchema<T = any, S extends StrictRJSFSchema = RJSFSchema, F extends FormContextType = any>(
+  layoutGridFieldProps: LayoutGridFieldProps<T, S, F>,
+  layoutGridSchema: LayoutGridSchemaType,
+): boolean {
+  const { registry, schema, formData, fieldPathId } = layoutGridFieldProps;
+
+  if (isObject(layoutGridSchema)) {
+    if (GridType.CONDITION in layoutGridSchema) {
+      const { children, gridProps } = findChildrenAndProps<T, S, F>(layoutGridSchema, GridType.CONDITION, registry);
+      const { operator, field = '', value } = gridProps;
+      const fieldData = get(formData, field, null);
+      if (!conditionMatches(operator, fieldData, value)) {
+        return false;
+      }
+      return children.some((child) => isRenderableLayoutGridSchema(layoutGridFieldProps, child));
+    }
+    if (GridType.ROW in layoutGridSchema) {
+      const { children } = findChildrenAndProps<T, S, F>(layoutGridSchema, GridType.ROW, registry);
+      return children.some((child) => isRenderableLayoutGridSchema(layoutGridFieldProps, child));
+    }
+    if (GridType.COLUMN in layoutGridSchema) {
+      const { children } = findChildrenAndProps<T, S, F>(layoutGridSchema, GridType.COLUMN, registry);
+      return children.some((child) => isRenderableLayoutGridSchema(layoutGridFieldProps, child));
+    }
+    if (GridType.COLUMNS in layoutGridSchema) {
+      const { children } = findChildrenAndProps<T, S, F>(layoutGridSchema, GridType.COLUMNS, registry);
+      return children.some((child) => isRenderableLayoutGridSchema(layoutGridFieldProps, child));
+    }
+  }
+
+  const { name, UIComponent, rendered } = computeUIComponentPropsFromGridSchema<T, S, F>(
+    registry,
+    layoutGridSchema as string | ConfigObject,
+  );
+
+  if (rendered || UIComponent) {
+    return true;
+  }
+
+  if (!name) {
+    return false;
+  }
+
+  const { schema: fieldSchema } = getSchemaDetailsForField<T, S, F>(registry, name, schema, formData, fieldPathId);
+  return !!fieldSchema;
+}
+
+/** Returns only the `children` which can render non-empty content.
+ *
+ * @param layoutGridFieldProps - The parent `LayoutGridField` props used to evaluate each child
+ * @param childrenLayoutGridSchemaId - The list of child grid schemas to filter
+ * @returns - The subset of `childrenLayoutGridSchemaId` that can render
+ */
+function getRenderableChildrenLayoutGridSchema<T = any, S extends StrictRJSFSchema = RJSFSchema, F extends FormContextType = any>(
+  layoutGridFieldProps: LayoutGridFieldProps<T, S, F>,
+  childrenLayoutGridSchemaId: LayoutGridSchemaType[],
+): LayoutGridSchemaType[] {
+  return childrenLayoutGridSchemaId.filter((layoutGridSchema) =>
+    isRenderableLayoutGridSchema<T, S, F>(layoutGridFieldProps, layoutGridSchema),
+  );
+}
+
 /** Iterates through all the `childrenLayoutGridSchemaId`, rendering a nested `LayoutGridField` for each item in the
  * list, passing all the props for the current `LayoutGridField` along, updating the `schema` by calling
  * `retrieveSchema()` on it to resolve any `$ref`s. In addition to the updated `schema`, each item in
@@ -490,7 +558,11 @@ function LayoutGridFieldChildren<T = any, S extends StrictRJSFSchema = RJSFSchem
   const { registry, schema: rawSchema, formData } = layoutGridFieldProps;
   const { schemaUtils } = registry;
   const schema = schemaUtils.retrieveSchema(rawSchema, formData);
-  return childrenLayoutGridSchemaId.map((layoutGridSchema) => (
+  const renderableChildrenLayoutGridSchemaId = getRenderableChildrenLayoutGridSchema<T, S, F>(
+    layoutGridFieldProps,
+    childrenLayoutGridSchemaId,
+  );
+  return renderableChildrenLayoutGridSchemaId.map((layoutGridSchema) => (
     <LayoutGridField<T, S, F>
       {...layoutGridFieldProps}
       key={`layoutGrid-${hashObject(layoutGridSchema)}`}
@@ -530,7 +602,14 @@ function LayoutGridCondition<T = any, S extends StrictRJSFSchema = RJSFSchema, F
   const { operator, field = '', value } = gridProps;
   const fieldData = get(formData, field, null);
   if (conditionMatches(operator, fieldData, value)) {
-    return <LayoutGridFieldChildren {...layoutGridFieldProps} childrenLayoutGridSchemaId={children} />;
+    const renderableChildrenLayoutGridSchemaId = getRenderableChildrenLayoutGridSchema<T, S, F>(
+      layoutGridFieldProps,
+      children,
+    );
+    if (isEmpty(renderableChildrenLayoutGridSchemaId)) {
+      return null;
+    }
+    return <LayoutGridFieldChildren {...layoutGridFieldProps} childrenLayoutGridSchemaId={renderableChildrenLayoutGridSchemaId} />;
   }
   return null;
 }
@@ -547,12 +626,22 @@ function LayoutGridCol<T = any, S extends StrictRJSFSchema = RJSFSchema, F exten
   const { layoutGridSchema, ...layoutGridFieldProps } = props;
   const { registry, uiSchema } = layoutGridFieldProps;
   const { children, gridProps } = findChildrenAndProps<T, S, F>(layoutGridSchema, GridType.COLUMN, registry);
+  const renderableChildrenLayoutGridSchemaId = getRenderableChildrenLayoutGridSchema<T, S, F>(
+    layoutGridFieldProps,
+    children,
+  );
+  if (isEmpty(renderableChildrenLayoutGridSchemaId)) {
+    return null;
+  }
   const uiOptions = getUiOptions<T, S, F>(uiSchema);
   const GridTemplate = getTemplate<'GridTemplate', T, S, F>('GridTemplate', registry, uiOptions);
 
   return (
     <GridTemplate column data-testid={LAYOUT_GRID_FIELD_TEST_IDS.col} {...gridProps}>
-      <LayoutGridFieldChildren {...layoutGridFieldProps} childrenLayoutGridSchemaId={children} />
+      <LayoutGridFieldChildren
+        {...layoutGridFieldProps}
+        childrenLayoutGridSchemaId={renderableChildrenLayoutGridSchemaId}
+      />
     </GridTemplate>
   );
 }
@@ -570,10 +659,17 @@ function LayoutGridColumns<T = any, S extends StrictRJSFSchema = RJSFSchema, F e
 
   const { registry, uiSchema } = layoutGridFieldProps;
   const { children, gridProps } = findChildrenAndProps<T, S, F>(layoutGridSchema, GridType.COLUMNS, registry);
+  const renderableChildrenLayoutGridSchemaId = getRenderableChildrenLayoutGridSchema<T, S, F>(
+    layoutGridFieldProps,
+    children,
+  );
+  if (isEmpty(renderableChildrenLayoutGridSchemaId)) {
+    return null;
+  }
   const uiOptions = getUiOptions<T, S, F>(uiSchema);
   const GridTemplate = getTemplate<'GridTemplate', T, S, F>('GridTemplate', registry, uiOptions);
 
-  return children.map((child) => (
+  return renderableChildrenLayoutGridSchemaId.map((child) => (
     <GridTemplate
       column
       key={`column-${hashObject(child)}`}
@@ -598,12 +694,22 @@ function LayoutGridRow<T = any, S extends StrictRJSFSchema = RJSFSchema, F exten
 
   const { registry, uiSchema } = layoutGridFieldProps;
   const { children, gridProps } = findChildrenAndProps<T, S, F>(layoutGridSchema, GridType.ROW, registry);
+  const renderableChildrenLayoutGridSchemaId = getRenderableChildrenLayoutGridSchema<T, S, F>(
+    layoutGridFieldProps,
+    children,
+  );
+  if (isEmpty(renderableChildrenLayoutGridSchemaId)) {
+    return null;
+  }
   const uiOptions = getUiOptions<T, S, F>(uiSchema);
   const GridTemplate = getTemplate<'GridTemplate', T, S, F>('GridTemplate', registry, uiOptions);
 
   return (
     <GridTemplate {...gridProps} data-testid={LAYOUT_GRID_FIELD_TEST_IDS.row}>
-      <LayoutGridFieldChildren {...layoutGridFieldProps} childrenLayoutGridSchemaId={children} />
+      <LayoutGridFieldChildren
+        {...layoutGridFieldProps}
+        childrenLayoutGridSchemaId={renderableChildrenLayoutGridSchemaId}
+      />
     </GridTemplate>
   );
 }

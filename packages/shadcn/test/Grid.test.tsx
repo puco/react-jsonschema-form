@@ -1,4 +1,7 @@
 import { gridTests } from '@rjsf/snapshot-tests';
+import { render } from '@testing-library/react';
+import { RJSFSchema, UiSchema } from '@rjsf/utils';
+import validator from '@rjsf/validator-ajv8';
 
 import Form from '../src';
 
@@ -203,4 +206,188 @@ gridTests(Form, {
       },
     },
   },
+});
+
+describe('LayoutGridField regressions', () => {
+  test('oneOf with ui:condition does not render extra empty grid rows', () => {
+    const schema: RJSFSchema = {
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      oneOf: [
+        {
+          type: 'object',
+          properties: {
+            type: { type: 'string', const: 'A' },
+            name: { type: 'string' },
+            value: { type: 'string' },
+            a_token: { type: 'string' },
+            a_key: { type: 'string' },
+          },
+          required: ['type'],
+          additionalProperties: false,
+          title: 'A',
+        },
+        {
+          type: 'object',
+          properties: {
+            type: { type: 'string', const: 'B' },
+            name: { type: 'string' },
+            value: { type: 'string' },
+            b_token: { type: 'string' },
+            b_key: { type: 'string' },
+          },
+          required: ['type'],
+          additionalProperties: false,
+          title: 'B',
+        },
+        {
+          type: 'object',
+          properties: {
+            type: { type: 'string', const: 'C' },
+            name: { type: 'string' },
+            value: { type: 'string' },
+            c_token: { type: 'string' },
+          },
+          required: ['type'],
+          additionalProperties: false,
+          title: 'C',
+        },
+      ],
+    };
+
+    const uiSchema: UiSchema = {
+      'ui:field': 'LayoutGridField',
+      'ui:layoutGrid': {
+        'ui:row': {
+          className: 'grid-cols-12 col-span-12',
+          children: [
+            {
+              'ui:row': {
+                className: 'grid-cols-12 col-span-12',
+                children: [
+                  {
+                    'ui:columns': {
+                      className: 'col-span-12',
+                      children: ['name'],
+                    },
+                  },
+                ],
+              },
+            },
+            {
+              'ui:row': {
+                className: 'grid-cols-12 col-span-12',
+                children: [
+                  {
+                    'ui:columns': {
+                      className: 'col-span-12',
+                      children: ['value'],
+                    },
+                  },
+                ],
+              },
+            },
+            {
+              'ui:condition': {
+                field: 'type',
+                value: 'A',
+                operator: 'all',
+                children: [
+                  {
+                    'ui:row': {
+                      className: 'grid-cols-12 col-span-12',
+                      children: [
+                        {
+                          'ui:columns': {
+                            className: 'col-span-12',
+                            children: ['a_token'],
+                          },
+                        },
+                        {
+                          'ui:columns': {
+                            className: 'col-span-12',
+                            children: ['a_key'],
+                          },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
+            {
+              'ui:condition': {
+                field: 'type',
+                value: 'B',
+                operator: 'all',
+                children: [
+                  {
+                    'ui:row': {
+                      className: 'grid-cols-12 col-span-12',
+                      children: [
+                        {
+                          'ui:columns': {
+                            className: 'col-span-12',
+                            children: ['b_token'],
+                          },
+                        },
+                        {
+                          'ui:columns': {
+                            className: 'col-span-12',
+                            children: ['b_key'],
+                          },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
+            {
+              'ui:condition': {
+                field: 'type',
+                value: 'C',
+                operator: 'all',
+                children: [
+                  {
+                    'ui:row': {
+                      className: 'grid-cols-12 col-span-12',
+                      children: [
+                        {
+                          'ui:columns': {
+                            className: 'col-span-12',
+                            children: ['c_token'],
+                          },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+      type: {
+        'ui:widget': 'hidden',
+      },
+      'ui:options': {
+        label: false,
+      },
+      'ui:submitButtonOptions': {
+        norender: true,
+      },
+    };
+
+    const { container } = render(
+      <Form schema={schema} uiSchema={uiSchema} formData={{ type: 'A' }} validator={validator} />,
+    );
+
+    const rows = container.querySelectorAll('.grid-cols-12.col-span-12');
+    expect(rows).toHaveLength(4);
+    expect(container.querySelector('[name="root_a_token"]')).toBeInTheDocument();
+    expect(container.querySelector('[name="root_a_key"]')).toBeInTheDocument();
+    expect(container.querySelector('[name="root_b_token"]')).not.toBeInTheDocument();
+    expect(container.querySelector('[name="root_b_key"]')).not.toBeInTheDocument();
+    expect(container.querySelector('[name="root_c_token"]')).not.toBeInTheDocument();
+  });
 });
